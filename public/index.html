@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyStack</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232EE6A6' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 8l9 5 9-5-9-5Z'/%3E%3Cpath d='m3 12.5 9 5 9-5'/%3E%3Cpath d='m3 17 9 5 9-5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="wrap top">
+    <button type="button" id="open-upload" class="primary add-btn">+ Add note</button>
+    <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+      <path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>
+    </svg>
+    <h1>StudyStack</h1>
+    <p class="tagline">All your notes. One search away.</p>
+  </header>
+
+  <main class="wrap">
+
+    <section class="card">
+      <p class="eyebrow">Search</p>
+      <h2>Find a note</h2>
+      <input type="search" id="search" placeholder="Type a word that's inside your notes…" autocomplete="off">
+      <p id="scope" class="scope" hidden></p>
+      <div id="course-filter" class="chips"></div>
+      <div id="note-filter" class="chips sub-chips" hidden></div>
+
+      <div class="result-bar">
+        <p id="result-count" class="muted"></p>
+        <div id="match-nav" class="match-nav" hidden>
+          <button type="button" id="prev-match" class="icon-btn" aria-label="Previous match">&lsaquo;</button>
+          <span id="match-pos" aria-live="polite"></span>
+          <button type="button" id="next-match" class="icon-btn" aria-label="Next match">&rsaquo;</button>
+        </div>
+      </div>
+      <ul id="results" class="results"></ul>
+    </section>
+  </main>
+
+  <dialog id="upload-dialog" class="card upload-dialog" aria-labelledby="upload-title">
+    <button type="button" class="close-btn" id="close-upload" aria-label="Close">&times;</button>
+    <p class="eyebrow">Upload</p>
+    <h2 id="upload-title">Add a note</h2>
+    <form id="upload-form">
+      <label class="field">
+        <span>File (PDF or photo)</span>
+        <input type="file" name="file" accept=".pdf,image/png,image/jpeg,image/webp" required>
+      </label>
+      <div class="row">
+        <label class="field">
+          <span>Title</span>
+          <input type="text" name="title" placeholder="Week 5 lecture">
+        </label>
+        <label class="field">
+          <span>Course</span>
+          <input type="text" name="course" list="course-list" placeholder="COMP 3962" required>
+          <datalist id="course-list"></datalist>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="submit" class="primary" id="upload-btn">Upload</button>
+        <button type="button" class="ghost" id="cancel-upload">Cancel</button>
+      </div>
+      <p id="upload-status" class="status" role="status"></p>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="main.js"></script>
+</body>
+</html>
