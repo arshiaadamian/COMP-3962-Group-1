@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StudyStack · Sign in</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232EE6A6' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 8l9 5 9-5-9-5Z'/%3E%3Cpath d='m3 12.5 9 5 9-5'/%3E%3Cpath d='m3 17 9 5 9-5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="auth-page">
+  <main class="auth-wrap">
+    <div class="auth-brand">
+      <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>
+      </svg>
+      <h1>StudyStack</h1>
+      <p class="tagline">All your notes. One search away.</p>
+    </div>
+
+    <section class="card auth-card">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-signin" class="auth-tab active" aria-selected="true" aria-controls="signin-form">Sign in</button>
+        <button type="button" role="tab" id="tab-signup" class="auth-tab" aria-selected="false" aria-controls="signup-form">Sign up</button>
+      </div>
+
+      <!-- Sign in -->
+      <form id="signin-form" role="tabpanel" aria-labelledby="tab-signin" novalidate>
+        <output name="message" class="auth-message" role="alert"></output>
+        <label class="field">
+          <span>Email</span>
+          <input type="email" name="email" autocomplete="email" placeholder="you@example.com" required>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" name="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit" class="primary auth-submit">Sign in</button>
+        <p class="status" role="status"></p>
+      </form>
+
+      <!-- Sign up -->
+      <form id="signup-form" role="tabpanel" aria-labelledby="tab-signup" novalidate hidden>
+        <output name="message" class="auth-message" role="alert"></output>
+        <label class="field">
+          <span>Email</span>
+          <input type="email" name="email" autocomplete="email" placeholder="you@example.com" required>
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input type="password" name="password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <label class="field">
+          <span>Confirm password</span>
+          <input type="password" name="confirmed_password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <button type="submit" class="primary auth-submit">Create account</button>
+        <p class="status" role="status"></p>
+      </form>
+
+      <!-- Confirm sign up (shown after a successful sign up) -->
+      <form id="confirm-form" novalidate hidden>
+        <p class="eyebrow">Verify</p>
+        <h2>Check your email</h2>
+        <p class="muted auth-note">We sent a code to <strong id="confirm-email"></strong>. Enter it below to finish creating your account.</p>
+        <output name="message" class="auth-message" role="alert"></output>
+        <label class="field">
+          <span>Confirmation code</span>
+          <input type="text" name="confirmation_code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required>
+        </label>
+        <button type="submit" class="primary auth-submit">Confirm account</button>
+        <div class="auth-links">
+          <button type="button" class="link-btn" id="resend-code">Resend code</button>
+          <button type="button" class="link-btn" id="back-to-signup">Use a different email</button>
+        </div>
+        <p class="status" role="status"></p>
+      </form>
+    </section>
+  </main>
+
+  <script src="auth.js"></script>
+</body>
+</html>

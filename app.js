@@ -10,8 +10,10 @@ const crypto = require("crypto");
 const fileStore = require("./services/fileStore");
 const notesDb = require("./services/notesDb");
 const { readText } = require("./services/textReader");
+const { signUp, confirmSignUp, signIn } = require("./aws_utilities/authentication");
 
-const PORT = process.env.PORT || 3000;
+
+const PORT = process.env.PORT || 8080;
 const ALLOWED_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
 
 const upload = multer({
@@ -23,6 +25,7 @@ const upload = multer({
   },
 });
 
+
 const app = express();
 app.use(express.static(path.join(__dirname, "public")));
 app.use("/files", express.static(fileStore.UPLOAD_DIR));
@@ -30,6 +33,8 @@ app.use("/files", express.static(fileStore.UPLOAD_DIR));
 function toResponse(note) {
   return { ...note, url: fileStore.fileUrl(note.fileKey) };
 }
+
+app.use(express.json())
 
 // Upload a note: save the file, read its text, save its info.
 app.post("/api/notes", upload.single("file"), async (req, res, next) => {
@@ -87,6 +92,43 @@ app.delete("/api/notes/:id", async (req, res, next) => {
     next(err);
   }
 });
+
+app.post("/api/aws/signup",  async(req, res) => {
+  const {email, password, confirmed_password} = req.body
+
+  if(password !== confirmed_password){
+    return res.status(400).json({error: "Passwords do not match"})
+  }
+
+  try{
+    const response = await signUp(email, password);
+    res.json({message: "Check your email for a code to confirm your sign up", response})
+  } catch(error){
+    res.status(400).json({error: error.name});
+  }
+})
+
+app.post("/api/aws/confirm_code", async(req, res) => {
+  const {email, confirmation_code} = req.body
+
+  try{
+    const response = await confirmSignUp(email, confirmation_code)
+    res.json({message: "Sign up completes.", response})
+  }catch(error){
+    res.status(400).json({error: error.name})
+  }
+})
+
+app.post("/api/aws/signin", async(req, res)=>{
+  const {email, password} = req.body
+
+  try{
+    const response = await signIn(email, password)
+    res.json({message: "Login successful", response})
+  } catch(error){
+    res.status(400).json({error: error.name, error_message: error.message})
+  }
+})
 
 app.use((err, req, res, next) => {
   console.error(err);
