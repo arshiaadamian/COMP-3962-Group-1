@@ -4,70 +4,106 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StudyStack · Sign in</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232EE6A6' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 8l9 5 9-5-9-5Z'/%3E%3Cpath d='m3 12.5 9 5 9-5'/%3E%3Cpath d='m3 17 9 5 9-5'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310B981' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 8l9 5 9-5-9-5Z'/%3E%3Cpath d='m3 12.5 9 5 9-5'/%3E%3Cpath d='m3 17 9 5 9-5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="auth-page">
-  <main class="auth-wrap">
-    <div class="auth-brand">
-      <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+  <!-- Left half: soft sky gradient with the pitch (a short header on small screens) -->
+  <section class="auth-hero">
+    <div class="auth-sky" aria-hidden="true"><span class="cloud c1"></span><span class="cloud c2"></span><span class="cloud c3"></span></div>
+    <div class="brand">
+      <svg class="brand-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
         <path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>
       </svg>
-      <h1>StudyStack</h1>
-      <p class="tagline">All your notes. One search away.</p>
+      <span class="brand-name">StudyStack</span>
     </div>
 
-    <section class="card auth-card">
-      <div class="auth-tabs" role="tablist">
-        <button type="button" role="tab" id="tab-signin" class="auth-tab active" aria-selected="true" aria-controls="signin-form">Sign in</button>
-        <button type="button" role="tab" id="tab-signup" class="auth-tab" aria-selected="false" aria-controls="signup-form">Sign up</button>
+    <div class="auth-pitch">
+      <h1 class="auth-tagline"><span class="line">All your notes.</span> <span class="line">One search away.</span></h1>
+      <ul class="auth-features">
+        <li>
+          <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg></span>
+          <span><strong>Upload your PDFs.</strong> Lecture notes, slides, handouts.</span>
+        </li>
+        <li>
+          <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h10M4 17h6"/></svg></span>
+          <span><strong>Sorted by course.</strong> Every class in its own stack.</span>
+        </li>
+        <li>
+          <span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg></span>
+          <span><strong>Search inside them.</strong> Find the exact line before the exam.</span>
+        </li>
+      </ul>
+    </div>
+    <p class="auth-foot">COMP 3962 · Cloud Computing</p>
+  </section>
+
+  <!-- Right half: the forms -->
+  <main class="auth-panel">
+    <section class="auth-card">
+      <div class="auth-tabs segmented" role="tablist">
+        <button type="button" role="tab" id="tab-signin" class="auth-tab seg-btn active" aria-selected="true" aria-controls="signin-form">Sign in</button>
+        <button type="button" role="tab" id="tab-signup" class="auth-tab seg-btn" aria-selected="false" aria-controls="signup-form">Sign up</button>
       </div>
 
       <!-- Sign in -->
-      <form id="signin-form" role="tabpanel" aria-labelledby="tab-signin" novalidate>
+      <form id="signin-form" class="auth-form" role="tabpanel" aria-labelledby="tab-signin" novalidate>
+        <div class="auth-intro">
+          <h2 class="auth-title">Welcome back</h2>
+          <p class="auth-sub">Sign in to open your stack.</p>
+        </div>
         <output name="message" class="auth-message" role="alert"></output>
         <label class="field">
-          <span>Email</span>
-          <input type="email" name="email" autocomplete="email" placeholder="you@example.com" required>
+          <span class="field-label">Email</span>
+          <input type="email" id="signin-email" name="email" autocomplete="email" placeholder="you@example.com" required>
         </label>
         <label class="field">
-          <span>Password</span>
-          <input type="password" name="password" autocomplete="current-password" required>
+          <span class="field-label">Password</span>
+          <input type="password" id="signin-password" name="password" autocomplete="current-password" required>
         </label>
-        <button type="submit" class="primary auth-submit">Sign in</button>
+        <button type="submit" class="btn btn-primary btn-block auth-submit">Sign in</button>
         <p class="status" role="status"></p>
       </form>
 
       <!-- Sign up -->
-      <form id="signup-form" role="tabpanel" aria-labelledby="tab-signup" novalidate hidden>
+      <form id="signup-form" class="auth-form" role="tabpanel" aria-labelledby="tab-signup" novalidate hidden>
+        <div class="auth-intro">
+          <h2 class="auth-title">Create your stack</h2>
+          <p class="auth-sub">It takes a minute. We'll email you a code to confirm.</p>
+        </div>
         <output name="message" class="auth-message" role="alert"></output>
         <label class="field">
-          <span>Email</span>
-          <input type="email" name="email" autocomplete="email" placeholder="you@example.com" required>
+          <span class="field-label">Email</span>
+          <input type="email" id="signup-email" name="email" autocomplete="email" placeholder="you@example.com" required>
         </label>
         <label class="field">
-          <span>Password</span>
-          <input type="password" name="password" autocomplete="new-password" minlength="8" required>
+          <span class="field-label">Password</span>
+          <input type="password" id="signup-password" name="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required>
         </label>
         <label class="field">
-          <span>Confirm password</span>
-          <input type="password" name="confirmed_password" autocomplete="new-password" minlength="8" required>
+          <span class="field-label">Confirm password</span>
+          <input type="password" id="signup-confirm" name="confirmed_password" autocomplete="new-password" minlength="8" required>
         </label>
-        <button type="submit" class="primary auth-submit">Create account</button>
+        <button type="submit" class="btn btn-primary btn-block auth-submit">Create account</button>
         <p class="status" role="status"></p>
       </form>
 
       <!-- Confirm sign up (shown after a successful sign up) -->
-      <form id="confirm-form" novalidate hidden>
-        <p class="eyebrow">Verify</p>
-        <h2>Check your email</h2>
-        <p class="muted auth-note">We sent a code to <strong id="confirm-email"></strong>. Enter it below to finish creating your account.</p>
+      <form id="confirm-form" class="auth-form" novalidate hidden>
+        <div class="auth-intro">
+          <span class="mail-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m4 7 8 6 8-6"/></svg></span>
+          <h2 class="auth-title">Check your email</h2>
+          <p class="auth-sub">We sent a code to <strong id="confirm-email"></strong>. Enter it below to finish creating your account.</p>
+        </div>
         <output name="message" class="auth-message" role="alert"></output>
         <label class="field">
-          <span>Confirmation code</span>
-          <input type="text" name="confirmation_code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" required>
+          <span class="field-label">Confirmation code</span>
+          <input type="text" id="confirm-code" name="confirmation_code" class="code-input" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" required>
         </label>
-        <button type="submit" class="primary auth-submit">Confirm account</button>
+        <button type="submit" class="btn btn-primary btn-block auth-submit">Confirm account</button>
         <div class="auth-links">
           <button type="button" class="link-btn" id="resend-code">Resend code</button>
           <button type="button" class="link-btn" id="back-to-signup">Use a different email</button>

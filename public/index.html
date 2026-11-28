@@ -4,70 +4,188 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StudyStack</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232EE6A6' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 8l9 5 9-5-9-5Z'/%3E%3Cpath d='m3 12.5 9 5 9-5'/%3E%3Cpath d='m3 17 9 5 9-5'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310B981' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 8l9 5 9-5-9-5Z'/%3E%3Cpath d='m3 12.5 9 5 9-5'/%3E%3Cpath d='m3 17 9 5 9-5'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <!-- Signed-in user's email, filled in by main.js from the Cognito ID token -->
-  <p id="user-email" class="wrap user-email"></p>
+<body class="app-page">
+  <div class="app">
 
-  <header class="wrap top">
-    <button type="button" id="open-upload" class="primary add-btn">+ Add note</button>
-    <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-      <path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>
-    </svg>
-    <h1>StudyStack</h1>
-    <p class="tagline">All your notes. One search away.</p>
-  </header>
-
-  <main class="wrap">
-
-    <section class="card">
-      <p class="eyebrow">Search</p>
-      <h2>Find a note</h2>
-      <input type="search" id="search" placeholder="Type a word that's inside your notes…" autocomplete="off">
-      <p id="scope" class="scope" hidden></p>
-      <div id="course-filter" class="chips"></div>
-      <div id="note-filter" class="chips sub-chips" hidden></div>
-
-      <div class="result-bar">
-        <p id="result-count" class="muted"></p>
-        <div id="match-nav" class="match-nav" hidden>
-          <button type="button" id="prev-match" class="icon-btn" aria-label="Previous match">&lsaquo;</button>
-          <span id="match-pos" aria-live="polite"></span>
-          <button type="button" id="next-match" class="icon-btn" aria-label="Next match">&rsaquo;</button>
+    <!-- ============ Sidebar (a slide-in drawer on small screens) ============ -->
+    <aside id="sidebar" class="sidebar" aria-label="Library">
+      <div class="sidebar-top">
+        <div class="brand">
+          <svg class="brand-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>
+          </svg>
+          <span class="brand-name">StudyStack</span>
+          <button type="button" id="close-sidebar" class="icon-btn sidebar-close" aria-label="Close menu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
         </div>
-      </div>
-      <ul id="results" class="results"></ul>
-    </section>
-  </main>
 
-  <dialog id="upload-dialog" class="card upload-dialog" aria-labelledby="upload-title">
-    <button type="button" class="close-btn" id="close-upload" aria-label="Close">&times;</button>
-    <p class="eyebrow">Upload</p>
-    <h2 id="upload-title">Add a note</h2>
-    <form id="upload-form">
-      <label class="field">
-        <span>PDF file</span>
-        <input type="file" name="file" accept=".pdf,application/pdf" required>
+        <button type="button" id="open-upload" class="btn btn-primary new-note-btn">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          New note
+        </button>
+
+        <nav class="side-nav" aria-label="Notes">
+          <button type="button" id="nav-all" class="side-link active" data-course="">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+            <span class="side-label">All notes</span>
+            <span id="all-count" class="side-count"></span>
+          </button>
+        </nav>
+
+        <p class="side-heading">Courses</p>
+        <!-- One row per course, filled in by main.js -->
+        <div id="course-nav" class="side-nav course-nav"></div>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div class="account">
+          <span id="user-avatar" class="avatar" aria-hidden="true"></span>
+          <!-- Signed-in user's email, filled in by main.js from the Cognito ID token -->
+          <span id="user-email" class="account-email"></span>
+        </div>
+        <button type="button" id="sign-out" class="link-btn sign-out">Sign out</button>
+      </div>
+    </aside>
+    <div id="sidebar-scrim" class="scrim" hidden></div>
+
+    <!-- ============ Main area ============ -->
+    <div class="main">
+      <header class="topbar">
+        <button type="button" id="open-sidebar" class="icon-btn menu-btn" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+
+        <label class="search-pill">
+          <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+          <span class="visually-hidden">Search inside your notes</span>
+          <input type="search" id="search" placeholder="Search inside your notes…" autocomplete="off" spellcheck="false">
+          <kbd id="search-shortcut" class="kbd" aria-hidden="true">⌘K</kbd>
+        </label>
+
+        <button type="button" id="open-upload-mobile" class="icon-btn add-btn-mobile" aria-label="New note">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </header>
+
+      <main class="content">
+        <div class="page-head">
+          <h1 id="page-title" class="page-title">All notes</h1>
+          <p id="result-count" class="page-count"></p>
+          <div id="match-nav" class="match-nav" hidden>
+            <button type="button" id="prev-match" class="icon-btn icon-btn-sm" aria-label="Previous match">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <span id="match-pos" class="match-pos" aria-live="polite"></span>
+            <button type="button" id="next-match" class="icon-btn icon-btn-sm" aria-label="Next match">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Course chips: only shown on small screens, where the sidebar is hidden -->
+        <div id="course-filter" class="chips course-chips" aria-label="Courses"></div>
+        <!-- Note chips: one per note in the selected course ("search only in this note") -->
+        <div id="note-filter" class="chips note-chips" aria-label="Notes in this course" hidden></div>
+
+        <div class="scope-bar">
+          <p id="scope" class="scope" hidden></p>
+        </div>
+
+        <!-- Notes: cards, grouped by course in "All notes" -->
+        <div id="results" class="results" aria-live="polite"></div>
+      </main>
+    </div>
+
+    <!-- ============ Reading view: slides in from the right ============ -->
+    <aside id="reader" class="reader" aria-labelledby="reader-title" hidden>
+      <div class="reader-bar">
+        <button type="button" id="close-reader" class="icon-btn" aria-label="Close note">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+        <div id="reader-mode" class="segmented segmented-sm" role="group" aria-label="What to show" hidden>
+          <button type="button" class="seg-btn active" data-mode="full" aria-pressed="true">Full text</button>
+          <button type="button" class="seg-btn" data-mode="matches" aria-pressed="false">Matches only</button>
+        </div>
+        <div id="reader-match-nav" class="match-nav" hidden>
+          <button type="button" id="reader-prev" class="icon-btn icon-btn-sm" aria-label="Previous match">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <span id="reader-match-pos" class="match-pos" aria-live="polite"></span>
+          <button type="button" id="reader-next" class="icon-btn icon-btn-sm" aria-label="Next match">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+        </div>
+        <a id="reader-open-pdf" class="btn btn-secondary btn-sm reader-pdf" href="#" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>
+          Open PDF
+        </a>
+      </div>
+      <article id="reader-body" class="reader-body"></article>
+    </aside>
+  </div>
+
+  <!-- ============ Upload dialog ============ -->
+  <dialog id="upload-dialog" class="modal upload-dialog" aria-labelledby="upload-title">
+    <div class="modal-head">
+      <h2 id="upload-title" class="modal-title">New note</h2>
+      <button type="button" class="icon-btn" id="close-upload" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <form id="upload-form" novalidate>
+      <!-- The drop zone is a label for the real file input, so clicking it opens the file picker
+           and a dropped file is put into the same input that gets uploaded. -->
+      <label id="dropzone" class="dropzone" for="file-input">
+        <input type="file" id="file-input" name="file" accept=".pdf,application/pdf" class="visually-hidden">
+        <svg class="dropzone-icon" viewBox="0 0 40 48" aria-hidden="true">
+          <path class="doc" d="M6 2h20l10 10v30a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4Z"/>
+          <path class="fold" d="M26 2v8a2 2 0 0 0 2 2h8"/>
+          <rect class="tag" x="7" y="26" width="26" height="11" rx="3"/>
+          <text x="20" y="34.2" text-anchor="middle">PDF</text>
+        </svg>
+        <span id="dropzone-text" class="dropzone-text"><strong>Drop a PDF here</strong> or <span class="fake-link">browse</span></span>
+        <span id="dropzone-hint" class="dropzone-hint">Up to 20 MB</span>
       </label>
-      <div class="row">
+
+      <div class="field-row">
         <label class="field">
-          <span>Title</span>
-          <input type="text" name="title" placeholder="Week 5 lecture">
+          <span class="field-label">Title</span>
+          <input type="text" id="title-input" name="title" placeholder="Week 5 lecture" autocomplete="off">
         </label>
         <label class="field">
-          <span>Course</span>
-          <input type="text" name="course" list="course-list" placeholder="COMP 3962" required>
+          <span class="field-label">Course</span>
+          <input type="text" id="course-input" name="course" list="course-list" placeholder="COMP 3962" autocomplete="off" required>
           <datalist id="course-list"></datalist>
         </label>
       </div>
-      <div class="actions">
-        <button type="submit" class="primary" id="upload-btn">Upload</button>
-        <button type="button" class="ghost" id="cancel-upload">Cancel</button>
-      </div>
+
       <p id="upload-status" class="status" role="status"></p>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-quiet" id="cancel-upload">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="upload-btn">
+          <span class="spinner" aria-hidden="true"></span>
+          <span class="btn-label">Upload</span>
+        </button>
+      </div>
     </form>
+  </dialog>
+
+  <!-- ============ Delete confirmation ============ -->
+  <dialog id="confirm-dialog" class="modal confirm-dialog" aria-labelledby="confirm-title">
+    <h2 id="confirm-title" class="modal-title">Delete this note?</h2>
+    <p id="confirm-text" class="confirm-text"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-quiet" id="confirm-cancel">Cancel</button>
+      <button type="button" class="btn btn-danger" id="confirm-ok">Delete</button>
+    </div>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
