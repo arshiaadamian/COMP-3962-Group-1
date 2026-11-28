@@ -48,5 +48,18 @@ function signIn(username, password){
     return response;
 }
 
-module.exports = {signUp, confirmSignUp, signIn}
+// Checks that an ID token really came from our Cognito user pool, was issued to this
+// app, and hasn't expired. Throws if any of that is false; otherwise returns its claims.
+const { CognitoJwtVerifier } = require("aws-jwt-verify");
+const idTokenVerifier = CognitoJwtVerifier.create({
+    userPoolId: "us-west-2_UC8W5HLRf",
+    tokenUse: "id",
+    clientId: CLIENT_ID
+});
+
+function verifyIdToken(token){
+    return idTokenVerifier.verify(token);
+}
+
+module.exports = {signUp, confirmSignUp, signIn, verifyIdToken}
 

@@ -8,6 +8,9 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Signed-in user's email, filled in by main.js from the Cognito ID token -->
+  <p id="user-email" class="wrap user-email"></p>
+
   <header class="wrap top">
     <button type="button" id="open-upload" class="primary add-btn">+ Add note</button>
     <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
@@ -45,8 +48,8 @@
     <h2 id="upload-title">Add a note</h2>
     <form id="upload-form">
       <label class="field">
-        <span>File (PDF or photo)</span>
-        <input type="file" name="file" accept=".pdf,image/png,image/jpeg,image/webp" required>
+        <span>PDF file</span>
+        <input type="file" name="file" accept=".pdf,application/pdf" required>
       </label>
       <div class="row">
         <label class="field">

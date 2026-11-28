@@ -5,7 +5,7 @@ const tabBar = document.querySelector(".auth-tabs");
 const tabs = {
   signin: document.getElementById("tab-signin"),
   signup: document.getElementById("tab-signup"),
-};
+}; 
 const forms = {
   signin: document.getElementById("signin-form"),
   signup: document.getElementById("signup-form"),
@@ -13,7 +13,8 @@ const forms = {
 };
 const confirmEmailEl = document.getElementById("confirm-email");
 
-let pendingEmail = ""; // email waiting for its confirmation code
+let pendingEmail = "";    // email waiting for its confirmation code
+let pendingPassword = ""; // kept in memory so we can sign them in right after confirming
 
 // Show one form and hide the others. The tabs are hidden on the confirm step.
 function showForm(name) {
@@ -58,6 +59,30 @@ function setBusy(form, busy) {
 }
 
 // ---- Sign in ---------------------------------------------------------------
+// Ask the server to sign in. Returns { res, data } so callers can handle errors.
+async function requestSignIn(email, password) {
+  const res = await fetch("/api/aws/signin", {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({email: email, password: password})
+  })
+  const data = await res.json();
+  return { res, data };
+}
+
+// Save the Cognito tokens for index.html to read, then go there.
+// Returns false if Cognito didn't hand back tokens (e.g. it wants a challenge answered).
+function startSession(data) {
+  const result = data.response && data.response.AuthenticationResult;
+  if (!result) return false;
+  try {
+    sessionStorage.setItem("idToken", result.IdToken);
+    sessionStorage.setItem("accessToken", result.AccessToken);
+  } catch {}
+  location.href = "index.html";
+  return true;
+}
+
 forms.signin.addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
@@ -69,20 +94,14 @@ forms.signin.addEventListener("submit", async (e) => {
   setBusy(form, true);
   setStatus(form, "Signing in…");
   try {
-    const res = await fetch("/api/aws/signin", {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({email: email, password: password})
-    })
-    const data = await res.json();
+    const { res, data } = await requestSignIn(email, password);
 
     if(res.ok){
-      showMessage(form, data.message, "success");
-      // data.response.AuthenticationResult holds the tokens (IdToken, AccessToken, ...)
-      // if you want to store them or redirect to the app from here.
+      if (!startSession(data)) showMessage(form, "Sign in needs another step that this page doesn't handle yet.", "error");
     } else if (data.error === "UserNotConfirmedException") {
       // Signed up but never entered the code: send them to the code step.
       pendingEmail = email;
+      pendingPassword = password;
       goToConfirm();
       showMessage(forms.confirm, "Your account isn't confirmed yet. Enter the code from your email.", "info");
     } else {
@@ -122,6 +141,7 @@ forms.signup.addEventListener("submit", async (e) => {
     if(res.ok){
       // Go to the code step and show the success message there.
       pendingEmail = email;
+      pendingPassword = password;
       goToConfirm();
       showMessage(forms.confirm, data.message, "success");
     } else {
@@ -160,13 +180,35 @@ forms.confirm.addEventListener("submit", async (e) => {
     const data = await res.json();
 
     if(res.ok){
-      // Done: send them to sign in with their email already filled in.
+      // Account is confirmed in Cognito: now create the user's row in DynamoDB.
+      setStatus(form, "Setting up your account…");
+      const dbRes = await fetch("/api/aws/dynamoDB/putItem", {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({email: pendingEmail})
+      })
+      const dbData = await dbRes.json();
+
+      // Sign them straight in, which takes them to index.html.
+      if (dbRes.ok) {
+        setStatus(form, "Signing you in…");
+        const signin = await requestSignIn(pendingEmail, pendingPassword);
+        if (signin.res.ok && startSession(signin.data)) return;
+      }
+
+      // Auto sign-in didn't happen: fall back to the sign-in form with the email filled in.
       forms.signin.email.value = pendingEmail;
       forms.signup.reset();
       pendingEmail = "";
+      pendingPassword = "";
       showForm("signin");
       forms.signin.password.focus();
-      showMessage(forms.signin, data.message + " You can sign in now.", "success");
+      if (dbRes.ok) {
+        showMessage(forms.signin, data.message + " You can sign in now.", "success");
+      } else {
+        // Cognito already confirmed them, so they can still sign in; flag the DB problem.
+        showMessage(forms.signin, "Account confirmed, but saving your profile failed: " + dbData.error_message, "error");
+      }
     } else {
       showMessage(form, data.error, "error");
     }
@@ -197,5 +239,6 @@ document.getElementById("resend-code").addEventListener("click", async () => {
 
 document.getElementById("back-to-signup").addEventListener("click", () => {
   pendingEmail = "";
+  pendingPassword = "";
   showForm("signup");
 });

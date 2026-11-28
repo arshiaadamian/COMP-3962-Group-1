@@ -1,97 +1,162 @@
-// StudyStack: upload notes, sort them by course, search the words inside them.
-// This is the local version. Each file in services/ stands in for one AWS service
-// (fileStore = S3, notesDb = DynamoDB, textReader = Textract); this file is what
-// will run on EC2.
+// StudyStack server: upload PDF notes, sort them by course, search the words inside them.
+//
+// How the pieces fit together:
+//   Browser  ──>  this Express server (EC2)
+//                   ├─ Amazon Cognito   sign up / sign in, and checking who is calling  (aws_utilities/authentication.js)
+//                   ├─ Amazon S3        stores the PDF files                              (aws_utilities/s3.js)
+//                   ├─ Amazon DynamoDB  stores each note's title, course, owner and text  (aws_utilities/dynamoDB.js)
+//                   └─ pdf-parse        reads the text out of each PDF                    (services/textReader.js)
+//   Browser  ──>  Amazon CloudFront  ──>  S3   (downloading a PDF never goes through this server)
 const express = require("express");
 const multer = require("multer");
 const path = require("path");
 const crypto = require("crypto");
 
-const fileStore = require("./services/fileStore");
-const notesDb = require("./services/notesDb");
-const { readText } = require("./services/textReader");
-const { signUp, confirmSignUp, signIn } = require("./aws_utilities/authentication");
-
+const { readPdfText } = require("./services/textReader");
+const { signUp, confirmSignUp, signIn, verifyIdToken } = require("./aws_utilities/authentication");
+const { createRowInDynamoDb, createNote, getNote, listNotes, deleteNote } = require("./aws_utilities/dynamoDB");
+const { addObjectToS3, deleteObjectFromS3, getCloudFrontUrl } = require("./aws_utilities/s3");
 
 const PORT = process.env.PORT || 8080;
-const ALLOWED_TYPES = ["application/pdf", "image/png", "image/jpeg", "image/webp"];
+const PDF_MIME_TYPE = "application/pdf";
+const MAX_PDF_SIZE_BYTES = 20 * 1024 * 1024; // 20 MB
 
-const upload = multer({
+// multer reads the uploaded file into memory (req.file.buffer) so we can
+// read its text and send it to S3. Only PDFs are accepted.
+const uploadPdf = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 20 * 1024 * 1024 },
-  fileFilter: (req, file, cb) => {
-    if (ALLOWED_TYPES.includes(file.mimetype)) cb(null, true);
-    else cb(new Error("Only PDF, PNG, JPG or WEBP files are allowed."));
+  limits: { fileSize: MAX_PDF_SIZE_BYTES },
+  fileFilter: (req, file, callback) => {
+    if (file.mimetype === PDF_MIME_TYPE) callback(null, true);
+    else callback(new Error("Only PDF files are allowed."));
   },
 });
 
-
 const app = express();
-app.use(express.static(path.join(__dirname, "public")));
-app.use("/files", express.static(fileStore.UPLOAD_DIR));
+app.use(express.static(path.join(__dirname, "public"))); // the web pages in public/
+app.use(express.json());
 
-function toResponse(note) {
-  return { ...note, url: fileStore.fileUrl(note.fileKey) };
+// ---- Helpers ------------------------------------------------------------------
+
+// Every notes route needs a signed-in user. After sign in, the browser sends its
+// Cognito ID token as "Authorization: Bearer <token>". We check with Cognito that
+// the token is real and not expired, then put the user's email on req.userEmail.
+async function requireUser(req, res, next) {
+  const authHeader = req.get("Authorization") || "";
+  const idToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
+  if (!idToken) return res.status(401).json({ error: "Sign in to see your notes." });
+  try {
+    const tokenClaims = await verifyIdToken(idToken);
+    req.userEmail = tokenClaims.email;
+    next();
+  } catch {
+    res.status(401).json({ error: "Your session has expired. Sign in again." });
+  }
 }
 
-app.use(express.json())
+// What the browser gets for each note: the note plus its CloudFront download link.
+function toResponse(note) {
+  return { ...note, url: getCloudFrontUrl(note.fileKey) };
+}
 
-// Upload a note: save the file, read its text, save its info.
-app.post("/api/notes", upload.single("file"), async (req, res, next) => {
+// Keep only notes in `course` and/or notes whose title or text contains `searchWord`.
+function filterNotes(notes, course, searchWord) {
+  if (course) notes = notes.filter((note) => note.course === course);
+  if (searchWord) {
+    const word = searchWord.toLowerCase();
+    notes = notes.filter(
+      (note) => note.title.toLowerCase().includes(word) || note.text.toLowerCase().includes(word)
+    );
+  }
+  return notes;
+}
+
+// ---- Notes --------------------------------------------------------------------
+
+// Upload a note: read the PDF's text, store the PDF in S3, then save its info in DynamoDB.
+app.post("/api/notes", requireUser, uploadPdf.single("file"), async (req, res, next) => {
   try {
-    if (!req.file) return res.status(400).json({ error: "Choose a file to upload." });
+    const pdf = req.file;
+    if (!pdf) return res.status(400).json({ error: "Choose a PDF to upload." });
     const course = (req.body.course || "").trim().toUpperCase();
     if (!course) return res.status(400).json({ error: "Enter a course, like COMP 3962." });
-    const title = (req.body.title || "").trim() || req.file.originalname;
+    const title = (req.body.title || "").trim() || pdf.originalname;
 
-    const fileKey = await fileStore.saveFile(req.file.buffer, req.file.originalname);
-    const text = await readText(req.file.buffer, req.file.mimetype);
+    // 1. Read the text first: if this isn't a real PDF we stop before touching AWS.
+    let pdfText;
+    try {
+      pdfText = await readPdfText(pdf.buffer);
+    } catch {
+      return res.status(400).json({ error: "That file isn't a readable PDF." });
+    }
 
-    const note = await notesDb.putNote({
-      id: crypto.randomUUID(),
-      title,
-      course,
-      fileKey,
-      fileName: req.file.originalname,
-      mimeType: req.file.mimetype,
-      text,
-      uploadedAt: new Date().toISOString(),
-    });
+    // 2. Store the PDF in S3. The note's id doubles as the file's name in the bucket.
+    const noteId = crypto.randomUUID();
+    const fileKey = `notes/${noteId}.pdf`;
+    await addObjectToS3(fileKey, pdf.buffer, PDF_MIME_TYPE, pdf.originalname);
+
+    // 3. Save the note's info in DynamoDB. If that fails, remove the PDF from S3
+    //    so we don't leave a file behind that no note points to.
+    let note;
+    try {
+      note = await createNote(
+        noteId,
+        title,
+        course,
+        pdf.originalname,
+        PDF_MIME_TYPE,
+        new Date().toISOString(),
+        fileKey,
+        pdfText,
+        req.userEmail
+      );
+    } catch (error) {
+      await deleteObjectFromS3(fileKey);
+      throw error;
+    }
+
     res.status(201).json(toResponse(note));
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    next(error);
   }
 });
 
-// List notes, optionally filtered by ?course= and/or searched by ?q=
-app.get("/api/notes", async (req, res, next) => {
+// List the user's notes, optionally filtered by ?course= and/or searched by ?q=
+app.get("/api/notes", requireUser, async (req, res, next) => {
   try {
-    const notes = await notesDb.findNotes({ course: req.query.course, q: req.query.q });
-    res.json(notes.map(toResponse));
-  } catch (err) {
-    next(err);
+    const allNotes = await listNotes(req.userEmail);
+    const matchingNotes = filterNotes(allNotes, req.query.course, req.query.q);
+    res.json(matchingNotes.map(toResponse));
+  } catch (error) {
+    next(error);
   }
 });
 
-app.get("/api/courses", async (req, res, next) => {
+// The user's courses (every course that has at least one of their notes).
+app.get("/api/courses", requireUser, async (req, res, next) => {
   try {
-    res.json(await notesDb.listCourses());
-  } catch (err) {
-    next(err);
+    const allNotes = await listNotes(req.userEmail);
+    const courses = new Set(allNotes.map((note) => note.course));
+    res.json([...courses].sort());
+  } catch (error) {
+    next(error);
   }
 });
 
-app.delete("/api/notes/:id", async (req, res, next) => {
+// Delete a note: remove its PDF from S3 and its info from DynamoDB.
+app.delete("/api/notes/:id", requireUser, async (req, res, next) => {
   try {
-    const note = await notesDb.getNote(req.params.id);
+    const note = await getNote(req.params.id, req.userEmail); // null if it isn't theirs
     if (!note) return res.status(404).json({ error: "Note not found." });
-    await fileStore.deleteFile(note.fileKey);
-    await notesDb.deleteNote(note.id);
+    await deleteObjectFromS3(note.fileKey);
+    await deleteNote(note.id, req.userEmail);
     res.status(204).end();
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    next(error);
   }
 });
+
+// ---- Sign up / sign in (Cognito) ------------------------------------------------
 
 app.post("/api/aws/signup",  async(req, res) => {
   const {email, password, confirmed_password} = req.body
@@ -130,9 +195,21 @@ app.post("/api/aws/signin", async(req, res)=>{
   }
 })
 
-app.use((err, req, res, next) => {
-  console.error(err);
-  res.status(400).json({ error: err.message || "Something went wrong." });
+app.post("/api/aws/dynamoDB/putItem", async(req, res) => {
+  const {email} = req.body;
+
+  try{
+    const response = await createRowInDynamoDb(email);
+    res.json({message: "Item successfully created in DynamoDB under the 'project' table", response})
+  } catch(error){
+    res.status(400).json({error: error.name, error_message: error.message})
+  }
+})
+
+// Any error passed to next(error) above ends up here.
+app.use((error, req, res, next) => {
+  console.error(error);
+  res.status(400).json({ error: error.message || "Something went wrong." });
 });
 
 app.listen(PORT, () => {

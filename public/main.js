@@ -13,6 +13,40 @@ const scopeEl = document.getElementById("scope");
 const uploadDialog = document.getElementById("upload-dialog");
 const toast = document.getElementById("toast");
 
+// ---- Signed-in user ---------------------------------------------------------
+// auth.js saves the Cognito ID token in sessionStorage after sign in. Its middle
+// part is base64url JSON with the user's claims (email, sub, ...).
+function readIdToken() {
+  try {
+    const token = sessionStorage.getItem("idToken");
+    if (!token) return null;
+    const b64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+const user = readIdToken();
+// Notes belong to a user, so without a sign-in there is nothing to show.
+if (!user) location.replace("auth.html");
+document.getElementById("user-email").textContent = user ? user.email : "Not signed in";
+
+// fetch() for our own API: sends the ID token so the server knows whose notes these
+// are, and goes back to the sign-in page if the token is missing or expired.
+async function api(url, options = {}) {
+  const headers = { ...options.headers, Authorization: `Bearer ${sessionStorage.getItem("idToken") || ""}` };
+  const res = await fetch(url, { ...options, headers });
+  if (res.status === 401) {
+    sessionStorage.removeItem("idToken");
+    sessionStorage.removeItem("accessToken");
+    location.replace("auth.html");
+    throw new Error("Signed out");
+  }
+  return res;
+}
+
 const CONTEXT = 70; // characters shown on each side of a match
 
 let activeCourse = "";
@@ -156,7 +190,7 @@ function step(delta) {
 }
 
 async function loadCourses() {
-  const courses = await (await fetch("/api/courses")).json();
+  const courses = await (await api("/api/courses")).json();
   courseList.innerHTML = courses.map((c) => `<option value="${escapeHtml(c)}">`).join("");
   if (activeCourse && !courses.includes(activeCourse)) activeCourse = "";
   courseFilter.innerHTML = ["", ...courses]
@@ -186,7 +220,7 @@ async function loadNotes() {
   const params = new URLSearchParams();
   if (currentQuery) params.set("q", currentQuery);
   if (activeCourse) params.set("course", activeCourse);
-  lastNotes = await (await fetch(`/api/notes?${params}`)).json();
+  lastNotes = await (await api(`/api/notes?${params}`)).json();
   if (activeNote) lastNotes = lastNotes.filter((n) => n.id === activeNote);
   render();
 }
@@ -198,7 +232,7 @@ async function loadNoteChips() {
     noteFilter.innerHTML = "";
     activeNote = "";
   } else {
-    const notes = await (await fetch(`/api/notes?course=${encodeURIComponent(activeCourse)}`)).json();
+    const notes = await (await api(`/api/notes?course=${encodeURIComponent(activeCourse)}`)).json();
     if (activeNote && !notes.some((n) => n.id === activeNote)) activeNote = "";
     noteFilter.innerHTML =
       `<button type="button" class="chip${activeNote ? "" : " active"}" data-id="">All notes in ${escapeHtml(activeCourse)}</button>` +
@@ -241,9 +275,9 @@ form.addEventListener("submit", async (e) => {
   e.preventDefault();
   uploadBtn.disabled = true;
   uploadStatus.className = "status";
-  uploadStatus.textContent = "Uploading and reading the text… (photos can take a few seconds)";
+  uploadStatus.textContent = "Uploading and reading the text…";
   try {
-    const res = await fetch("/api/notes", { method: "POST", body: new FormData(form) });
+    const res = await api("/api/notes", { method: "POST", body: new FormData(form) });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
     form.reset();
@@ -343,7 +377,7 @@ results.addEventListener("click", async (e) => {
   }
   const del = e.target.closest(".delete");
   if (!del || !confirm("Delete this note?")) return;
-  await fetch(`/api/notes/${del.dataset.id}`, { method: "DELETE" });
+  await api(`/api/notes/${del.dataset.id}`, { method: "DELETE" });
   await loadCourses();
   await loadNoteChips();
   await loadNotes();
