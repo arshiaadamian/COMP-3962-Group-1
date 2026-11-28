@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Page-to-page cross-fade (sign in → app, sign out → sign in). This rule must be inline:
+       Chrome reads it before external stylesheets finish loading when the page has a script. -->
+  <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
   <title>StudyStack</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310B981' stroke-width='2.2' stroke-linejoin='round'%3E%3Cpath d='M12 3 3 8l9 5 9-5-9-5Z'/%3E%3Cpath d='m3 12.5 9 5 9-5'/%3E%3Cpath d='m3 17 9 5 9-5'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,6 +19,8 @@
     <!-- ============ Sidebar (a slide-in drawer on small screens) ============ -->
     <aside id="sidebar" class="sidebar" aria-label="Library">
       <div class="sidebar-top">
+        <!-- Pill that slides behind the selected row -->
+        <div id="side-indicator" class="side-indicator" aria-hidden="true" hidden></div>
         <div class="brand">
           <svg class="brand-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
             <path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>
@@ -26,7 +31,7 @@
           </button>
         </div>
 
-        <button type="button" id="open-upload" class="btn btn-primary new-note-btn">
+        <button type="button" id="open-upload" class="btn btn-primary btn-sheen new-note-btn">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           New note
         </button>
@@ -57,7 +62,11 @@
 
     <!-- ============ Main area ============ -->
     <div class="main">
+      <!-- When this 1px marker scrolls out of view, the top bar gets its hairline and blur -->
+      <div id="top-sentinel" class="top-sentinel" aria-hidden="true"></div>
       <header class="topbar">
+        <!-- Thin bar for requests that take longer than 300ms -->
+        <div id="load-bar" class="load-bar" aria-hidden="true" hidden></div>
         <button type="button" id="open-sidebar" class="icon-btn menu-btn" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
         </button>
@@ -105,6 +114,9 @@
 
     <!-- ============ Reading view: slides in from the right ============ -->
     <aside id="reader" class="reader" aria-labelledby="reader-title" hidden>
+      <!-- Drag (or use the arrow keys) to make the reading view wider or narrower -->
+      <div id="reader-resize" class="reader-resize" role="separator" aria-orientation="vertical"
+           aria-label="Resize note panel" aria-controls="reader" tabindex="0" title="Drag to resize · double-click to reset"></div>
       <div class="reader-bar">
         <button type="button" id="close-reader" class="icon-btn" aria-label="Close note">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
@@ -123,7 +135,7 @@
           </button>
         </div>
         <a id="reader-open-pdf" class="btn btn-secondary btn-sm reader-pdf" href="#" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="arrow" d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>
           Open PDF
         </a>
       </div>
@@ -170,9 +182,10 @@
 
       <div class="modal-actions">
         <button type="button" class="btn btn-quiet" id="cancel-upload">Cancel</button>
-        <button type="submit" class="btn btn-primary" id="upload-btn">
-          <span class="spinner" aria-hidden="true"></span>
-          <span class="btn-label">Upload</span>
+        <button type="submit" class="btn btn-primary btn-sheen upload-btn" id="upload-btn">
+          <span class="upload-fill" aria-hidden="true"></span>
+          <span class="btn-label" aria-live="polite">Upload</span>
+          <svg class="btn-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
         </button>
       </div>
     </form>

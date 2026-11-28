@@ -38,6 +38,10 @@ const courseList = document.getElementById("course-list");
 
 const confirmDialog = document.getElementById("confirm-dialog");
 const toast = document.getElementById("toast");
+const topbar = document.querySelector(".topbar");
+const loadBar = document.getElementById("load-bar");
+const sideIndicator = document.getElementById("side-indicator");
+const uploadLabel = uploadBtn.querySelector(".btn-label");
 
 // ---- Signed-in user ---------------------------------------------------------
 // auth.js saves the Cognito ID token in sessionStorage after sign in. Its middle
@@ -73,13 +77,61 @@ document.getElementById("sign-out").addEventListener("click", signOut);
 // fetch() for our own API: sends the ID token so the server knows whose notes these
 // are, and goes back to the sign-in page if the token is missing or expired.
 async function api(url, options = {}) {
-  const headers = { ...options.headers, Authorization: `Bearer ${sessionStorage.getItem("idToken") || ""}` };
-  const res = await fetch(url, { ...options, headers });
-  if (res.status === 401) {
-    signOut();
-    throw new Error("Signed out");
+  // Slow requests show the thin loading bar; the upload button shows its own progress instead.
+  const showsLoadBar = !uploadDialog.open;
+  if (showsLoadBar) loadingStarted();
+  try {
+    const headers = { ...options.headers, Authorization: `Bearer ${sessionStorage.getItem("idToken") || ""}` };
+    const res = await fetch(url, { ...options, headers });
+    if (res.status === 401) {
+      signOut();
+      throw new Error("Signed out");
+    }
+    return res;
+  } finally {
+    if (showsLoadBar) loadingEnded();
   }
-  return res;
+}
+
+// ---- Thin loading bar ------------------------------------------------------------
+// Appears only when a request takes longer than 300ms: it runs to about 70%, then
+// finishes and fades out when the request comes back. Fast requests never show it.
+let pendingRequests = 0;
+let loadBarTimer = null;
+let loadBarHideTimer = null;
+let loadBarShown = false;
+
+function loadingStarted() {
+  pendingRequests++;
+  if (pendingRequests === 1 && !loadBarShown) loadBarTimer = setTimeout(showLoadBar, 300);
+}
+
+function loadingEnded() {
+  pendingRequests = Math.max(0, pendingRequests - 1);
+  if (pendingRequests) return;
+  clearTimeout(loadBarTimer);
+  loadBarTimer = null;
+  if (loadBarShown) finishLoadBar();
+}
+
+function showLoadBar() {
+  loadBarTimer = null;
+  loadBarShown = true;
+  clearTimeout(loadBarHideTimer);
+  loadBar.className = "load-bar";
+  loadBar.hidden = false;
+  void loadBar.offsetWidth; // start from 0 every time
+  loadBar.classList.add("running");
+}
+
+function finishLoadBar() {
+  loadBar.classList.add("done");
+  clearTimeout(loadBarHideTimer);
+  loadBarHideTimer = setTimeout(() => {
+    loadBar.hidden = true;
+    loadBar.className = "load-bar";
+    loadBarShown = false;
+  }, 450);
 }
 
 // ---- State --------------------------------------------------------------------
@@ -104,6 +156,114 @@ let totalMatches = 0;    // every match in lastNotes (cards only show some of th
 const content = document.querySelector(".content");
 let animateNextRender = false;
 let justAddedId = "";
+let sweptQuery = ""; // the search whose highlights were last drawn in
+
+// ---- Motion helpers ----------------------------------------------------------------
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const motionOK = () => !reducedMotion.matches;
+const canTransition = () => Boolean(document.startViewTransition) && motionOK();
+if (document.startViewTransition) document.documentElement.classList.add("has-vt");
+
+// View Transitions: the browser snapshots the page, we update the DOM, then it animates
+// every named element (cards, course headers, the reading view) from its old place to
+// its new one. Without the API, or with reduced motion, the DOM just updates.
+// `after` runs once the animation is over.
+let transitionCount = 0;
+function withTransition(update, after) {
+  if (!canTransition()) {
+    update();
+    if (after) after();
+    return Promise.resolve();
+  }
+  const id = ++transitionCount;
+  document.documentElement.classList.add("vt-local"); // turns on the names in style.css
+  const transition = document.startViewTransition(update);
+  transition.ready.catch(() => {});
+  transition.finished.catch(() => {}).then(() => {
+    if (after) after();
+    if (id === transitionCount) document.documentElement.classList.remove("vt-local");
+  });
+  return transition.updateCallbackDone.catch((err) => console.error(err));
+}
+
+// Numbers that tick: each word that changed rolls up and out as the new one rolls in.
+function tick(el, text) {
+  const previous = el.dataset.value ?? el.textContent;
+  if (previous === text) return;
+  el.dataset.value = text;
+  if (!motionOK() || !previous) {
+    el.textContent = text;
+    return;
+  }
+  const before = previous.split(" ");
+  el.innerHTML = text
+    .split(" ")
+    .map((word, i) =>
+      word === before[i]
+        ? escapeHtml(word)
+        : `<span class="tick"><span class="tick-out" aria-hidden="true">${escapeHtml(before[i] || "")}</span><span class="tick-in">${escapeHtml(word)}</span></span>`
+    )
+    .join(" ");
+  clearTimeout(el.tickTimer);
+  el.tickTimer = setTimeout(() => {
+    if (el.dataset.value === text) el.textContent = text;
+  }, 260);
+}
+
+// A small sideways shake that says "that didn't work".
+function shake(el) {
+  if (!motionOK() || !el.animate) return;
+  const x = (px) => ({ transform: `translateX(${px}px)` });
+  el.animate([x(0), x(-4), x(4), x(-4), x(4), x(-4), x(4), x(0)], { duration: 320, easing: "ease-in-out" });
+}
+
+// Cross-fade a button label to new text (old slides up and out, new slides in).
+function swapLabel(label, text, instant = false) {
+  label.dataset.target = text;
+  if (label.textContent === text) return;
+  if (instant || !motionOK() || !label.animate) {
+    label.getAnimations().forEach((a) => a.cancel());
+    label.textContent = text;
+    return;
+  }
+  label
+    .animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(-4px)" }], { duration: 120, easing: "ease-in" })
+    .finished.then(() => {
+      label.textContent = label.dataset.target;
+      label.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: 180, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
+    })
+    .catch(() => {});
+}
+
+// The highlighter: when a new search appears, the first marks are drawn in left to right.
+function sweepHighlights(q) {
+  if (!q) {
+    sweptQuery = "";
+    return;
+  }
+  if (q === sweptQuery) return;
+  sweptQuery = q;
+  if (!motionOK()) return;
+  marks.slice(0, 10).forEach((m, i) => {
+    m.style.setProperty("--d", `${i * 35}ms`);
+    m.classList.add("sweep");
+  });
+}
+
+// The selected sidebar row has a pill behind it that slides to the next selected row.
+function placeIndicator() {
+  const active = sidebar.querySelector(".side-link.active");
+  if (!active) {
+    sideIndicator.hidden = true;
+    return;
+  }
+  const firstTime = sideIndicator.hidden || !sideIndicator.dataset.placed;
+  sideIndicator.hidden = false;
+  sideIndicator.classList.toggle("instant", firstTime);
+  sideIndicator.style.transform = `translateY(${active.offsetTop}px)`;
+  sideIndicator.style.height = `${active.offsetHeight}px`;
+  sideIndicator.dataset.placed = "1";
+}
 
 // Courses whose notes are collapsed. Remembered in this browser between visits.
 const collapsed = new Set();
@@ -166,12 +326,16 @@ function formatDate(iso) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
+function hashText(text) {
+  let hash = 0;
+  for (const ch of text) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return hash;
+}
+
 // Each course gets one of six soft colours, picked from its name so it never changes.
 const COURSE_COLOURS = ["blue", "purple", "pink", "orange", "green", "teal"];
 function courseColour(course) {
-  let hash = 0;
-  for (const ch of course) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  return `var(--c-${COURSE_COLOURS[hash % COURSE_COLOURS.length]})`;
+  return `var(--c-${COURSE_COLOURS[hashText(course) % COURSE_COLOURS.length]})`;
 }
 
 function courseBadge(course) {
@@ -180,7 +344,7 @@ function courseBadge(course) {
 
 // ---- Icons ----------------------------------------------------------------------
 const icon = {
-  open: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
+  open: `<svg viewBox="0 0 24 24" aria-hidden="true"><path class="arrow" d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>`,
   search: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>`,
   more: `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="18.5" cy="12" r="1.3"/></svg>`,
   trash: `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12a1.5 1.5 0 0 0 1.5 1.4h5A1.5 1.5 0 0 0 16 19l1-12"/></svg>`,
@@ -209,7 +373,7 @@ function renderCard(n, q) {
   }
 
   return `
-    <article class="note-card" data-id="${n.id}" style="--course:${courseColour(n.course)}">
+    <article class="note-card" data-id="${n.id}" style="--course:${courseColour(n.course)}; --vt-name:note-${n.id}">
       <div class="card-meta">
         ${courseBadge(n.course)}
         <span class="card-date">${formatDate(n.uploadedAt)}</span>
@@ -244,7 +408,7 @@ function renderGroup(course, notes, q) {
   if (q) summary.push(plural(matchCount, "match"));
   return `
     <section class="group${isCollapsed ? " collapsed" : ""}">
-      <button type="button" class="group-head" data-course="${escapeHtml(course)}" aria-expanded="${!isCollapsed}">
+      <button type="button" class="group-head" data-course="${escapeHtml(course)}" aria-expanded="${!isCollapsed}" style="--vt-name:group-${hashText(course).toString(36)}">
         ${icon.chevron}
         <span class="dot" style="--course:${courseColour(course)}"></span>
         <span class="group-name">${escapeHtml(course)}</span>
@@ -300,15 +464,17 @@ function renderEmpty() {
 // Draw the notes that match the current course/search.
 function render() {
   const q = currentQuery;
+  // On first load the skeleton cards fade out over the real ones instead of vanishing.
+  const leavingSkeleton = results.getAttribute("aria-busy") === "true" && motionOK() ? results.firstElementChild : null;
   results.removeAttribute("aria-busy");
   pageTitle.textContent = activeCourse || "All notes";
 
   totalMatches = 0;
   if (q) {
     for (const n of lastNotes) totalMatches += findOccurrences(flatten(n.text), q).length + findOccurrences(n.title, q).length;
-    resultCount.textContent = `${plural(lastNotes.length, "note")} · ${plural(totalMatches, "match")}`;
+    tick(resultCount, `${plural(lastNotes.length, "note")} · ${plural(totalMatches, "match")}`);
   } else {
-    resultCount.textContent = plural(lastNotes.length, "note");
+    tick(resultCount, plural(lastNotes.length, "note"));
   }
 
   if (!lastNotes.length) {
@@ -325,7 +491,8 @@ function render() {
     results.innerHTML = [...groups.keys()].sort().map((course) => renderGroup(course, groups.get(course), q)).join("");
   }
 
-  // Entrance: each card gets its place in line (--i) so they rise in a short cascade.
+  // Entrance (first load only): each card gets its place in line (--i) so they rise in a
+  // short cascade. Later changes glide with a view transition instead.
   content.classList.remove("enter");
   if (animateNextRender) {
     results.querySelectorAll(".note-card").forEach((card, i) => card.style.setProperty("--i", Math.min(i, 10)));
@@ -333,6 +500,11 @@ function render() {
     content.classList.add("enter");
   }
   animateNextRender = false;
+  if (leavingSkeleton) {
+    leavingSkeleton.classList.add("skeleton-leaving");
+    results.prepend(leavingSkeleton);
+    setTimeout(() => leavingSkeleton.remove(), 260);
+  }
   if (justAddedId) {
     const added = results.querySelector(`.note-card[data-id="${justAddedId}"]`);
     if (added) added.classList.add("just-added");
@@ -341,6 +513,7 @@ function render() {
 
   if (readerNoteId) renderReader();
   collectMarks();
+  sweepHighlights(q);
 }
 
 // ---- Matches and the "2 of 5" stepper ------------------------------------------
@@ -366,8 +539,8 @@ function updateMatchPos() {
   if (current >= 0) marks[current].classList.add("current");
   // Cards show a few snippets each, so on the page there can be fewer marks than matches.
   const partial = !readerNoteId && marks.length < totalMatches;
-  if (current >= 0) pos.textContent = `${current + 1} of ${marks.length}${partial ? " shown" : ""}`;
-  else pos.textContent = partial ? `${marks.length} of ${totalMatches} shown` : plural(marks.length, "match");
+  if (current >= 0) tick(pos, `${current + 1} of ${marks.length}${partial ? " shown" : ""}`);
+  else tick(pos, partial ? `${marks.length} of ${totalMatches} shown` : plural(marks.length, "match"));
 }
 
 function step(delta) {
@@ -420,6 +593,7 @@ function renderLibrary() {
     noteFilter.hidden = false;
   }
   renderScope();
+  placeIndicator();
 }
 
 function renderScope() {
@@ -456,7 +630,9 @@ async function loadNotes() {
   if (activeCourse) params.set("course", activeCourse);
   lastNotes = await (await api(`/api/notes?${params}`)).json();
   if (activeNote) lastNotes = lastNotes.filter((n) => n.id === activeNote);
-  render();
+  // First load uses the entrance cascade; every later change glides.
+  if (animateNextRender || results.getAttribute("aria-busy") === "true") render();
+  else await withTransition(render);
 }
 
 async function refresh({ skeleton = false, animate = false } = {}) {
@@ -472,7 +648,6 @@ async function refresh({ skeleton = false, animate = false } = {}) {
 
 // Change what's shown: a course ("" = all notes), optionally one note in it.
 async function setScope(course, noteId = "") {
-  const changedCourse = course !== activeCourse;
   activeCourse = course;
   activeNote = noteId;
   if (noteId) {
@@ -481,12 +656,12 @@ async function setScope(course, noteId = "") {
   }
   closeSidebar();
   renderLibrary();
-  await refresh({ skeleton: changedCourse && !firstLoad, animate: changedCourse });
-  if (noteId) openReader(noteId);
+  await refresh();
+  if (noteId) await openReader(noteId);
 }
 
 // ---- Reading view -----------------------------------------------------------------
-function renderReader(animate = false) {
+function renderReader(animate = false, morph = false) {
   const note = allNotes.find((n) => n.id === readerNoteId) || lastNotes.find((n) => n.id === readerNoteId);
   if (!note) return closeReader();
   const q = currentQuery;
@@ -521,6 +696,7 @@ function renderReader(animate = false) {
     </header>
     ${body}`;
   readerBody.classList.remove("enter");
+  readerBody.classList.toggle("morph", morph); // the title arrives by morphing, so it doesn't fade
   if (animate) {
     void readerBody.offsetWidth;
     readerBody.classList.add("enter");
@@ -528,21 +704,53 @@ function renderReader(animate = false) {
 }
 
 let readerOpener = null; // element to return focus to when the reader closes
-function openReader(id) {
+
+// The card's title, if it can be seen (it is the start or end point of the title morph).
+function visibleCardTitle(id) {
+  const title = results.querySelector(`.note-card[data-id="${id}"] .card-title`);
+  return title && title.getClientRects().length && !title.closest(".collapsed") ? title : null;
+}
+
+async function openReader(id) {
   const wasOpen = Boolean(readerNoteId);
   if (!wasOpen) readerOpener = document.activeElement;
-  readerNoteId = id;
-  readerShowMatches = false;
-  renderReader(true);
-  reader.hidden = false;
-  document.body.classList.add("reading");
-  results.querySelectorAll(".note-card.is-open").forEach((c) => c.classList.remove("is-open"));
-  const card = results.querySelector(`.note-card[data-id="${id}"]`);
-  if (card) card.classList.add("is-open");
-  reader.scrollTop = 0;
-  readerBody.scrollTop = 0;
-  collectMarks();
+  // Shared-element morph: the card title and the reader title get the same
+  // view-transition-name, so the browser flies one into the other.
+  const cardTitle = !wasOpen && canTransition() ? visibleCardTitle(id) : null;
+  if (cardTitle) cardTitle.style.viewTransitionName = "note-title";
+
+  const update = () => {
+    if (cardTitle) cardTitle.style.viewTransitionName = "";
+    readerNoteId = id;
+    readerShowMatches = false;
+    renderReader(true, Boolean(cardTitle));
+    reader.hidden = false;
+    document.body.classList.add("reading");
+    results.querySelectorAll(".note-card.is-open").forEach((c) => c.classList.remove("is-open"));
+    const card = results.querySelector(`.note-card[data-id="${id}"]`);
+    if (card) card.classList.add("is-open");
+    reader.scrollTop = 0;
+    readerBody.scrollTop = 0;
+    collectMarks();
+  };
+  if (wasOpen) update();
+  else await withTransition(update);
   if (!wasOpen && document.activeElement !== searchInput) document.getElementById("close-reader").focus();
+}
+
+// Closing from the × or Escape plays the morph in reverse (reader title → card title).
+function closeReaderAnimated() {
+  if (!readerNoteId) return Promise.resolve();
+  const cardTitle = canTransition() ? visibleCardTitle(readerNoteId) : null;
+  return withTransition(
+    () => {
+      closeReader();
+      if (cardTitle) cardTitle.style.viewTransitionName = "note-title";
+    },
+    () => {
+      if (cardTitle) cardTitle.style.viewTransitionName = "";
+    }
+  );
 }
 
 function closeReader() {
@@ -556,14 +764,11 @@ function closeReader() {
   readerOpener = null;
 }
 
-document.getElementById("close-reader").addEventListener("click", () => {
+document.getElementById("close-reader").addEventListener("click", async () => {
   // Closing a note you were searching inside goes back to the whole course.
-  if (activeNote && activeNote === readerNoteId) {
-    closeReader();
-    setScope(activeCourse);
-  } else {
-    closeReader();
-  }
+  const leaveNoteScope = activeNote && activeNote === readerNoteId;
+  await closeReaderAnimated();
+  if (leaveNoteScope) setScope(activeCourse);
 });
 readerMode.addEventListener("click", (e) => {
   const btn = e.target.closest(".seg-btn");
@@ -573,6 +778,90 @@ readerMode.addEventListener("click", (e) => {
   collectMarks();
 });
 document.getElementById("reader-prev").addEventListener("click", () => step(-1));
+
+// ---- Resizable reading view ----------------------------------------------------------------
+// Drag the left edge: left makes the panel wider, right makes it narrower. The width is
+// kept in --reader-w (the cards beside it make room using the same variable) and
+// remembered in this browser. Double-click the edge to go back to the default width.
+const readerResize = document.getElementById("reader-resize");
+const READER_MIN_WIDTH = 380;
+const KEY_STEP = 32;
+let readerWidth = null; // the user's width in px, or null for the default
+
+try {
+  const saved = parseInt(localStorage.getItem("readerWidth"), 10);
+  if (saved > 0) readerWidth = saved;
+} catch {}
+
+// Leave at least 300px for the cards next to the panel.
+function readerMaxWidth() {
+  const sidebarWidth = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--sidebar-w")) || 248;
+  return Math.max(READER_MIN_WIDTH, window.innerWidth - sidebarWidth - 300);
+}
+
+function clampReaderWidth(px) {
+  return Math.round(Math.min(readerMaxWidth(), Math.max(READER_MIN_WIDTH, px)));
+}
+
+function applyReaderWidth() {
+  if (readerWidth === null) document.documentElement.style.removeProperty("--reader-w");
+  else document.documentElement.style.setProperty("--reader-w", `${clampReaderWidth(readerWidth)}px`);
+  syncResizeLabel();
+}
+
+function syncResizeLabel() {
+  readerResize.setAttribute("aria-valuemin", String(READER_MIN_WIDTH));
+  readerResize.setAttribute("aria-valuemax", String(Math.round(readerMaxWidth())));
+  const width = reader.getBoundingClientRect().width;
+  if (width) readerResize.setAttribute("aria-valuenow", String(Math.round(width)));
+}
+
+function saveReaderWidth() {
+  try {
+    if (readerWidth === null) localStorage.removeItem("readerWidth");
+    else localStorage.setItem("readerWidth", String(readerWidth));
+  } catch {}
+}
+
+let resizeDrag = null; // { startX, startWidth } while dragging
+readerResize.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  readerResize.setPointerCapture(e.pointerId);
+  resizeDrag = { startX: e.clientX, startWidth: reader.getBoundingClientRect().width };
+  document.documentElement.classList.add("resizing-reader");
+});
+readerResize.addEventListener("pointermove", (e) => {
+  if (!resizeDrag) return;
+  // The panel is on the right, so moving the pointer left makes it wider.
+  readerWidth = clampReaderWidth(resizeDrag.startWidth + (resizeDrag.startX - e.clientX));
+  applyReaderWidth();
+});
+function endResize() {
+  if (!resizeDrag) return;
+  resizeDrag = null;
+  document.documentElement.classList.remove("resizing-reader");
+  saveReaderWidth();
+}
+readerResize.addEventListener("pointerup", endResize);
+readerResize.addEventListener("pointercancel", endResize);
+readerResize.addEventListener("dblclick", () => {
+  readerWidth = null;
+  applyReaderWidth();
+  saveReaderWidth();
+});
+readerResize.addEventListener("keydown", (e) => {
+  const width = reader.getBoundingClientRect().width;
+  const next = { ArrowLeft: width + KEY_STEP, ArrowRight: width - KEY_STEP, Home: READER_MIN_WIDTH, End: readerMaxWidth() }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  readerWidth = clampReaderWidth(next);
+  applyReaderWidth();
+  saveReaderWidth();
+});
+readerResize.addEventListener("focus", syncResizeLabel);
+window.addEventListener("resize", applyReaderWidth);
+applyReaderWidth();
 document.getElementById("reader-next").addEventListener("click", () => step(1));
 
 // ---- Upload dialog -----------------------------------------------------------------
@@ -641,12 +930,26 @@ dropzone.addEventListener("drop", (e) => {
   setUploadStatus("");
 });
 
+// The Upload button becomes a slim progress bar while the note uploads and is read.
+// The label says "Uploading…" first, then "Reading your note…" (pdf-parse takes a moment).
+let uploadPhaseTimer;
 function setUploading(busy) {
   uploadBtn.disabled = busy;
   uploadBtn.classList.toggle("loading", busy);
-  uploadBtn.querySelector(".btn-label").textContent = busy ? "Reading your note…" : "Upload";
+  uploadBtn.classList.remove("done");
+  clearTimeout(uploadPhaseTimer);
+  swapLabel(uploadLabel, busy ? "Uploading…" : "Upload", !busy);
+  if (busy) uploadPhaseTimer = setTimeout(() => swapLabel(uploadLabel, "Reading your note…"), 900);
   form.querySelectorAll("input").forEach((el) => (el.disabled = busy));
   document.getElementById("cancel-upload").disabled = busy;
+}
+
+// Success: the bar completes and a checkmark draws itself before the dialog closes.
+function showUploadDone() {
+  clearTimeout(uploadPhaseTimer);
+  uploadBtn.classList.remove("loading");
+  uploadBtn.classList.add("done");
+  return new Promise((done) => setTimeout(done, motionOK() ? 700 : 200));
 }
 
 form.addEventListener("submit", async (e) => {
@@ -664,6 +967,7 @@ form.addEventListener("submit", async (e) => {
     const res = await api("/api/notes", { method: "POST", body: formData });
     const body = await res.json();
     if (!res.ok) throw new Error(body.error);
+    await showUploadDone();
     setUploading(false);
     closeUpload();
     showToast(`Saved “${body.title}” to ${body.course}.`);
@@ -671,7 +975,10 @@ form.addEventListener("submit", async (e) => {
     await refresh();
   } catch (err) {
     setUploading(false);
-    if (err.message !== "Signed out") setUploadStatus(err.message || "Upload failed. Try again.", true);
+    if (err.message !== "Signed out") {
+      setUploadStatus(err.message || "Upload failed. Try again.", true);
+      shake(uploadDialog);
+    }
   }
 });
 
@@ -716,19 +1023,13 @@ document.getElementById("confirm-ok").addEventListener("click", () => confirmDia
 async function deleteNote(id) {
   const note = allNotes.find((n) => n.id === id);
   if (!note || !(await confirmDelete(note.title))) return;
-  const card = results.querySelector(`.note-card[data-id="${id}"]`);
-  if (card) card.classList.add("leaving");
   try {
-    const [res] = await Promise.all([
-      api(`/api/notes/${id}`, { method: "DELETE" }),
-      new Promise((done) => setTimeout(done, 220)), // let the card finish fading out
-    ]);
+    const res = await api(`/api/notes/${id}`, { method: "DELETE" });
     if (!res.ok) throw new Error();
     if (readerNoteId === id) closeReader();
     showToast(`Deleted “${note.title}”.`);
     await refresh();
   } catch (err) {
-    if (card) card.classList.remove("leaving");
     if (err.message !== "Signed out") showToast("Couldn't delete that note. Try again.", true);
   }
 }
@@ -914,6 +1215,14 @@ results.addEventListener("pointermove", (e) => {
   card.style.setProperty("--mx", `${e.clientX - r.left}px`);
   card.style.setProperty("--my", `${e.clientY - r.top}px`);
 });
+
+// The top bar gets its hairline and blur once content scrolls under it. A 1px sentinel
+// sits at the top of the page; when it leaves the screen, the page has scrolled.
+if ("IntersectionObserver" in window) {
+  new IntersectionObserver(([entry]) => topbar.classList.toggle("scrolled", !entry.isIntersecting)).observe(
+    document.getElementById("top-sentinel")
+  );
+}
 
 // ---- Start ---------------------------------------------------------------------------------
 if (user) {

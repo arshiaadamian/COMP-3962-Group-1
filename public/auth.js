@@ -49,6 +49,14 @@ function setStatus(form, message, isError = false) {
 function showMessage(form, text, type = "info") {
   form.message.value = text;
   form.message.className = "auth-message " + type;
+  if (type === "error") shake(document.querySelector(".auth-card"));
+}
+
+// A small sideways shake that says "that didn't work" (skipped with reduced motion).
+function shake(el) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !el.animate) return;
+  const x = (px) => ({ transform: `translateX(${px}px)` });
+  el.animate([x(0), x(-4), x(4), x(-4), x(4), x(-4), x(4), x(0)], { duration: 320, easing: "ease-in-out" });
 }
 function clearMessage(form) {
   showMessage(form, "");
